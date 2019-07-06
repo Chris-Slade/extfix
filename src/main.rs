@@ -1,5 +1,4 @@
 extern crate strum;
-extern crate walkdir;
 #[macro_use]
 extern crate strum_macros;
 
@@ -7,10 +6,16 @@ mod filetype;
 mod opts;
 
 use filetype::FileType;
-use std::ffi::OsStr;
-use std::fs::File;
+use std::ffi::{OsStr, OsString};
+use std::fs::{rename, File};
+use std::io::{self, Write};
 use std::time::{Duration, SystemTime};
 use walkdir::{DirEntry, WalkDir};
+
+struct Extensions<'a> {
+    actual: &'a OsStr,
+    expected: OsString,
+}
 
 fn main() {
     let now = SystemTime::now();
@@ -24,22 +29,52 @@ fn main() {
             let entry = entry.unwrap();
             if opts.dry_run {
                 println!("{}", entry.path().display());
-            } else if entry.file_type().is_file()
-                && !has_valid_extension(&entry)
-            {
-                // TODO Handle fixing the file extension
-                println!(
-                    "Got file with invalid extension: {}",
-                    entry.path().display()
-                );
-            } else {
-                println!(
-                    "Got file with valid extension: {}",
-                    entry.path().display()
-                );
+            } else if entry.file_type().is_file() {
+                if let Some(extensions) = get_extensions(&entry) {
+                    if extensions.actual != extensions.expected {
+                        match fix_file(&entry, &extensions, opts.interactive) {
+                            Ok(_) => {}
+                            Err(e) => println!("Error renaming file: {}", e),
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * Renames a file to fix its extension. Returns a result with an Ok value
+ * indicating whether the file was renamed, or an IO error.
+ *
+ * In interactive mode this function will read from standard input to confirm
+ * the operation. It will also prompt before overwriting existing files
+ * regardless of whether `interactive` is true.
+ */
+fn fix_file(
+    entry: &DirEntry,
+    extensions: &Extensions,
+    interactive: bool,
+) -> io::Result<bool> {
+    let old_path = entry.path();
+    let mut new_path = old_path.with_extension(&extensions.expected);
+    new_path.set_extension(&extensions.expected);
+    let yes = if interactive {
+        prompt(format!(
+            "Rename {} to {}?",
+            old_path.display(),
+            new_path.display()
+        ))?
+    } else {
+        true
+    };
+    Ok(if yes {
+        rename(&old_path, &new_path)?;
+        println!("Renamed {} -> {}", old_path.display(), new_path.display());
+        true
+    } else {
+        false
+    })
 }
 
 fn skip(entry: &DirEntry, opts: &opts::Opts, now: SystemTime) -> bool {
@@ -65,7 +100,7 @@ fn check_mtime(
     entry: &DirEntry,
     max_time_delta: Duration,
     now: SystemTime,
-) -> Result<bool, std::io::Error> {
+) -> io::Result<bool> {
     let metadata = entry.metadata()?;
     let mtime = metadata.modified()?;
     Ok(match now.duration_since(mtime) {
@@ -82,18 +117,32 @@ fn is_hidden(entry: &DirEntry) -> bool {
         .unwrap_or(false)
 }
 
-fn has_valid_extension(entry: &DirEntry) -> bool {
+fn get_extensions(entry: &DirEntry) -> Option<Extensions> {
     let path = entry.path();
     let extension = path.extension().unwrap_or(OsStr::new(""));
     match File::open(path) {
         Ok(mut file) => match FileType::get(&mut file) {
             Ok(Some(filetype)) => {
-                return extension == filetype.extension();
+                return Some(Extensions {
+                    actual: extension,
+                    expected: filetype.extension().to_owned(),
+                });
             }
             Ok(None) => {}
             Err(e) => println!("Error: Could not read file: {}", e),
         },
         Err(e) => println!("Error: Could not open file for reading: {}", e),
     };
-    true
+    None
+}
+
+fn prompt(message: String) -> io::Result<bool> {
+    print!("{} ", message);
+    io::stdout().flush()?;
+    let mut buf = String::new();
+    io::stdin().read_line(&mut buf)?;
+    Ok(match buf.trim() {
+        "y" | "Y" | "yes" | "Yes" | "YES" => true,
+        _ => false,
+    })
 }

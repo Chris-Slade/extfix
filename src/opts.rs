@@ -1,4 +1,3 @@
-extern crate clap;
 use clap::{App, Arg};
 
 use std::ffi::OsString;
@@ -78,7 +77,11 @@ pub fn get() -> Opts {
             Arg::with_name("interactive")
                 .short("i")
                 .long("interactive")
-                .help("Interactive mode. Prompt before renaming files.")
+                .help(
+                    "Interactive mode. Prompt before renaming files. Note that \
+                     extfix will prompt before overwriting files even if this \
+                     option is not set.",
+                )
                 .takes_value(false),
         )
         .get_matches();

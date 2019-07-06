@@ -41,5 +41,5 @@ If no directories are specified, it will search in the current directory.
 - [x] Respect --all
 - [x] Add a bunch of filetypes
 - [x] Respect wildcards
-- [ ] Interactive mode
+- [x] Interactive mode
 - [ ] Fix other kinds of broken file extensions, like double extensions or Twitter's suffixes
