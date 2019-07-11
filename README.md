@@ -2,7 +2,10 @@
 
 `extfix` is a command-line program that recursively descends into directory
 trees and fixes invalid file extensions. It does this by comparing the starting
-bytes of each file with a list of known file signatures.
+bytes of each file with a list of known file signatures. It does not try to
+guess at file types beyond this; this means that files without a magic number,
+such as text files, or file types whose magic number is ambiguous, such as
+Webm/MKV, are not handled.
 
 # Usage
 
@@ -17,10 +20,13 @@ If no directories are specified, it will search in the current directory.
 ```
 -a, --all                Do not skip hidden files and directories.
 -n, --dry-run            Dry run. Print filenames only; do not modify them.
+-e, --extended           Perform additional transformations: remove Twitter suffixes and redundant extensions
 -L, --follow-symlinks    Follow symbolic links.
 -h, --help               Prints help information
--i, --interactive        Interactive mode. Prompt before renaming files.
+-i, --interactive        Interactive mode. Prompt before renaming files. Note that extfix will prompt before
+                         overwriting files even if this option is not set.
 -V, --version            Prints version information
+-v, --verbose            Print filenames as they are encountered.
 ```
 
 # Options
@@ -42,4 +48,7 @@ If no directories are specified, it will search in the current directory.
 - [x] Add a bunch of filetypes
 - [x] Respect wildcards
 - [x] Interactive mode
-- [ ] Fix other kinds of broken file extensions, like double extensions or Twitter's suffixes
+- [ ] Fix other kinds of broken file extensions, like double extensions or Twitter's suffixes. Do this by assuming UTF-8 filenames when -e is provided.
+- [ ] Don't mess with Emacs-style swap files (files ending in ~).
+- [ ] Recognize tar files, compressed tar files?
+- [ ] Recognize ZIP files.

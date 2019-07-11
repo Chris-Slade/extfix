@@ -1,10 +1,12 @@
 mod filetype;
 mod opts;
+mod transformations;
 
 use filetype::FileType;
 use std::ffi::{OsStr, OsString};
 use std::fs::{rename, File};
 use std::io::{self, Write};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 use walkdir::{DirEntry, WalkDir};
 
@@ -23,17 +25,29 @@ fn main() {
             .filter_entry(|e| !skip(&e, &opts, now))
         {
             let entry = entry.unwrap();
-            if opts.dry_run {
-                println!("{}", entry.path().display());
-            } else if entry.file_type().is_file() {
-                if let Some(extensions) = get_extensions(&entry) {
-                    if extensions.actual != extensions.expected {
-                        match fix_file(&entry, &extensions, opts.interactive) {
-                            Ok(_) => {}
-                            Err(e) => println!("Error renaming file: {}", e),
-                        }
-                    }
+            if entry.file_type().is_file() {
+                if opts.verbose || opts.dry_run {
+                    println!("{}", entry.path().display());
                 }
+                if opts.dry_run {
+                    continue;
+                }
+                process_entry(&entry, &opts);
+            }
+        }
+    }
+}
+
+fn process_entry(entry: &DirEntry, opts: &opts::Opts) {
+    let path = entry.path();
+    if let Some(stem) = path.file_stem() {
+        println!("{:?}", stem);
+    }
+    if let Some(extensions) = get_extensions(&path) {
+        if extensions.actual != extensions.expected {
+            match fix_file(&entry, &extensions, opts.interactive) {
+                Ok(_) => {}
+                Err(e) => println!("Error renaming file: {}", e),
             }
         }
     }
@@ -113,8 +127,7 @@ fn is_hidden(entry: &DirEntry) -> bool {
         .unwrap_or(false)
 }
 
-fn get_extensions(entry: &DirEntry) -> Option<Extensions> {
-    let path = entry.path();
+fn get_extensions(path: &Path) -> Option<Extensions> {
     let extension = path.extension().unwrap_or(OsStr::new(""));
     match File::open(path) {
         Ok(mut file) => match FileType::get(&mut file) {
