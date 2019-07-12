@@ -3,7 +3,7 @@ use std::io::Read;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 
-#[derive(Hash, Debug, PartialEq, EnumIter)]
+#[derive(Debug, PartialEq, EnumIter)]
 pub enum FileType {
     Flac,
     Flv,
