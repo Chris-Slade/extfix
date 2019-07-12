@@ -48,6 +48,8 @@ If no directories are specified, it will search in the current directory.
 - [x] Add a bunch of filetypes
 - [x] Respect wildcards
 - [x] Interactive mode
+- [x] Prompt if replacement filename already exists. Provide options to either
+remove the incorrect file or to overwrite the correct one anyway.
 - [ ] Fix other kinds of broken file extensions, like double extensions or Twitter's suffixes. Do this by assuming UTF-8 filenames when -e is provided.
 - [ ] Don't mess with Emacs-style swap files (files ending in ~).
 - [ ] Recognize tar files, compressed tar files?

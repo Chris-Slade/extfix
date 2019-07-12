@@ -4,15 +4,26 @@ mod transformations;
 
 use filetype::FileType;
 use std::ffi::{OsStr, OsString};
-use std::fs::{rename, File};
+use std::fs::{remove_file, rename, File};
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
+use transformations::{remove_duplicate_extensions, remove_twitter_suffixes};
 use walkdir::{DirEntry, WalkDir};
 
 struct Extensions<'a> {
     actual: &'a OsStr,
     expected: OsString,
+}
+
+/// Action to perform on a path.
+enum Action {
+    /// Rename the file, overwriting whatever might be at its destination.
+    Rename,
+    /// Unlink the file.
+    Unlink,
+    /// Do nothing.
+    Skip,
 }
 
 fn main() {
@@ -24,67 +35,85 @@ fn main() {
             .into_iter()
             .filter_entry(|e| !skip(&e, &opts, now))
         {
-            let entry = entry.unwrap();
-            if entry.file_type().is_file() {
-                if opts.verbose || opts.dry_run {
-                    println!("{}", entry.path().display());
+            match entry {
+                Ok(entry) => {
+                    if entry.file_type().is_file() {
+                        if opts.verbose || opts.dry_run {
+                            println!("{}", entry.path().display());
+                        }
+                        if opts.dry_run {
+                            continue;
+                        }
+                        process_entry(&entry, &opts);
+                    }
                 }
-                if opts.dry_run {
-                    continue;
-                }
-                process_entry(&entry, &opts);
+                Err(e) => eprintln!("Error finding files: {}", e),
             }
         }
     }
 }
 
 fn process_entry(entry: &DirEntry, opts: &opts::Opts) {
-    let path = entry.path();
-    if let Some(stem) = path.file_stem() {
-        println!("{:?}", stem);
+    let old_path = entry.path();
+    let mut new_path = old_path.clone();
+    let mut new_path_owned;
+    if opts.extended {
+        remove_twitter_suffixes(&mut new_path);
+        remove_duplicate_extensions(&mut new_path);
     }
-    if let Some(extensions) = get_extensions(&path) {
+    if let Some(extensions) = get_extensions(&old_path) {
         if extensions.actual != extensions.expected {
-            match fix_file(&entry, &extensions, opts.interactive) {
-                Ok(_) => {}
-                Err(e) => println!("Error renaming file: {}", e),
+            new_path_owned = new_path.with_extension(extensions.expected);
+            new_path = &new_path_owned;
+        }
+    }
+    if old_path != new_path {
+        match interactive_rename(&old_path, &new_path, opts.interactive) {
+            Ok(Action::Rename) => {
+                println!(
+                    "'{}' -> '{}'",
+                    old_path.display(),
+                    new_path.display()
+                );
             }
+            Ok(Action::Unlink) => {
+                println!("Removed '{}'", old_path.display());
+            }
+            Ok(Action::Skip) => {}
+            Err(e) => eprintln!("Error renaming file: {}", e),
         }
     }
 }
 
 /**
  * Renames a file to fix its extension. Returns a result with an Ok value
- * indicating whether the file was renamed, or an IO error.
+ * indicating which `Action` was taken.
  *
  * In interactive mode this function will read from standard input to confirm
  * the operation. It will also prompt before overwriting existing files
  * regardless of whether `interactive` is true.
  */
-fn fix_file(
-    entry: &DirEntry,
-    extensions: &Extensions,
+fn interactive_rename(
+    old_path: &Path,
+    new_path: &Path,
     interactive: bool,
-) -> io::Result<bool> {
-    let old_path = entry.path();
-    let mut new_path = old_path.with_extension(&extensions.expected);
-    new_path.set_extension(&extensions.expected);
-    let yes = if interactive {
-        prompt(format!(
-            "Rename {} to {}?",
-            old_path.display(),
-            new_path.display()
-        ))?
-    } else {
-        true
+) -> io::Result<Action> {
+    let mut action = Action::Skip;
+    if new_path.exists() {
+        action = prompt_to_overwrite(&new_path)?;
+    } else if interactive {
+        action = prompt_to_rename(&old_path, &new_path)?;
+    }
+    match action {
+        Action::Rename => {
+            rename(&old_path, &new_path)?;
+        }
+        Action::Unlink => {
+            remove_file(&old_path)?;
+        }
+        Action::Skip => {}
     };
-    Ok(if yes {
-        rename(&old_path, &new_path)?;
-        println!("Renamed {} -> {}", old_path.display(), new_path.display());
-        true
-    } else {
-        false
-    })
+    Ok(action)
 }
 
 fn skip(entry: &DirEntry, opts: &opts::Opts, now: SystemTime) -> bool {
@@ -97,8 +126,8 @@ fn skip(entry: &DirEntry, opts: &opts::Opts, now: SystemTime) -> bool {
     match check_mtime(&entry, opts.max_time_delta, now) {
         Ok(skip) => skip,
         Err(_) => {
-            println!(
-                "Error: Could not get info for {}",
+            eprintln!(
+                "Error: Could not get info for '{}'",
                 entry.path().display()
             );
             false
@@ -138,20 +167,48 @@ fn get_extensions(path: &Path) -> Option<Extensions> {
                 });
             }
             Ok(None) => {}
-            Err(e) => println!("Error: Could not read file: {}", e),
+            Err(e) => eprintln!("Error: Could not read file: {}", e),
         },
-        Err(e) => println!("Error: Could not open file for reading: {}", e),
+        Err(e) => eprintln!(
+            "Error: Could not open {} for reading: {}",
+            path.display(),
+            e
+        ),
     };
     None
 }
 
-fn prompt(message: String) -> io::Result<bool> {
-    print!("{} ", message);
+fn prompt_to_rename(old_path: &Path, new_path: &Path) -> io::Result<Action> {
+    print!(
+        "Rename '{}' to '{}'? ",
+        old_path.display(),
+        new_path.display()
+    );
     io::stdout().flush()?;
+    let response = get_response()?;
+    Ok(match response.as_ref() {
+        "y" | "yes" => Action::Rename,
+        _ => Action::Skip,
+    })
+}
+
+fn prompt_to_overwrite(path: &Path) -> io::Result<Action> {
+    println!(
+        "Destination '{}' already exists.\n\t(1) Overwrite?\
+         \n\t(2) Remove incorrect file\n\t(Enter) Do nothing",
+        path.display(),
+    );
+    let response = get_response()?;
+    Ok(match response.as_ref() {
+        "1" => Action::Rename,
+        "2" => Action::Unlink,
+        _ => Action::Skip,
+    })
+}
+
+fn get_response() -> io::Result<String> {
     let mut buf = String::new();
     io::stdin().read_line(&mut buf)?;
-    Ok(match buf.trim() {
-        "y" | "Y" | "yes" | "Yes" | "YES" => true,
-        _ => false,
-    })
+    buf.make_ascii_lowercase();
+    return Ok(buf.trim().to_owned());
 }

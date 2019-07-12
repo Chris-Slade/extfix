@@ -52,7 +52,8 @@ pub fn get() -> Opts {
             .long("extended")
             .help(
                 "Perform additional transformations: remove Twitter \
-                suffixes and redundant extensions"
+                suffixes and redundant extensions. Paths are assumed to be \
+                valid UTF-8 if this option is enabled."
             )
             .takes_value(false))
         .arg(Arg::with_name("follow")
