@@ -9,8 +9,7 @@ const LARGE: &str = ":large";
  * UTF-8 filename.
  */
 pub fn remove_twitter_suffixes(path: &Path) -> &Path {
-    let foo = path.file_name().and_then(|f| f.to_str());
-    if let Some(filename) = foo {
+    if let Some(filename) = path.file_name().and_then(|f| f.to_str()) {
         match filename {
             f if f.ends_with(SMALL) => remove_suffix(&path, SMALL),
             f if f.ends_with(LARGE) => remove_suffix(&path, LARGE),
