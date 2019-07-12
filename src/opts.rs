@@ -45,7 +45,10 @@ pub fn get() -> Opts {
         .arg(Arg::with_name("dry-run")
             .short("n")
             .long("dry-run")
-            .help("Dry run. Print filenames only; do not modify them.")
+            .help(
+                "Dry run. Show which files would be renamed (and what they'd \
+                be renamed to), without actually renaming them."
+            )
             .takes_value(false))
         .arg(Arg::with_name("extended")
             .short("e")
@@ -83,7 +86,7 @@ pub fn get() -> Opts {
         .arg(Arg::with_name("verbose")
             .short("v")
             .long("verbose")
-            .help("Print filenames as they are encountered.")
+            .help("Print the paths of files as they are encountered.")
             .takes_value(false))
         .get_matches();
     let dirs = match matches.values_of_os("directories") {

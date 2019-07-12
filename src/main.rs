@@ -33,18 +33,15 @@ fn main() {
         for entry in WalkDir::new(dir)
             .follow_links(opts.follow)
             .into_iter()
-            .filter_entry(|e| !skip(&e, &opts, now))
+            .filter_entry(|e| !skip(e, &opts, now))
         {
             match entry {
                 Ok(entry) => {
                     if entry.file_type().is_file() {
-                        if opts.verbose || opts.dry_run {
+                        if opts.verbose {
                             println!("{}", entry.path().display());
                         }
-                        if opts.dry_run {
-                            continue;
-                        }
-                        process_entry(&entry, &opts);
+                        process_entry(entry.path(), &opts);
                     }
                 }
                 Err(e) => eprintln!("Error finding files: {}", e),
@@ -53,34 +50,41 @@ fn main() {
     }
 }
 
-fn process_entry(entry: &DirEntry, opts: &opts::Opts) {
-    let old_path = entry.path();
+fn process_entry(path: &Path, opts: &opts::Opts) {
+    if path.ends_with("~") {
+        return; // Skip Emacs-style backup files
+    }
+    let old_path = path;
     let mut new_path = old_path.clone();
     let mut new_path_owned;
     if opts.extended {
-        remove_twitter_suffixes(&mut new_path);
-        remove_duplicate_extensions(&mut new_path);
+        new_path = remove_twitter_suffixes(new_path);
+        new_path = remove_duplicate_extensions(new_path);
     }
-    if let Some(extensions) = get_extensions(&old_path) {
+    if let Some(extensions) = get_extensions(old_path) {
         if extensions.actual != extensions.expected {
             new_path_owned = new_path.with_extension(extensions.expected);
             new_path = &new_path_owned;
         }
     }
     if old_path != new_path {
-        match interactive_rename(&old_path, &new_path, opts.interactive) {
-            Ok(Action::Rename) => {
-                println!(
-                    "'{}' -> '{}'",
-                    old_path.display(),
-                    new_path.display()
-                );
+        if opts.dry_run {
+            println!("'{}' -> '{}'", old_path.display(), new_path.display());
+        } else {
+            match interactive_rename(old_path, new_path, opts.interactive) {
+                Ok(Action::Rename) => {
+                    println!(
+                        "'{}' -> '{}'",
+                        old_path.display(),
+                        new_path.display()
+                    );
+                }
+                Ok(Action::Unlink) => {
+                    println!("Removed '{}'", old_path.display());
+                }
+                Ok(Action::Skip) => {}
+                Err(e) => eprintln!("Error renaming file: {}", e),
             }
-            Ok(Action::Unlink) => {
-                println!("Removed '{}'", old_path.display());
-            }
-            Ok(Action::Skip) => {}
-            Err(e) => eprintln!("Error renaming file: {}", e),
         }
     }
 }
@@ -100,16 +104,16 @@ fn interactive_rename(
 ) -> io::Result<Action> {
     let mut action = Action::Skip;
     if new_path.exists() {
-        action = prompt_to_overwrite(&new_path)?;
+        action = prompt_to_overwrite(new_path)?;
     } else if interactive {
-        action = prompt_to_rename(&old_path, &new_path)?;
+        action = prompt_to_rename(old_path, new_path)?;
     }
     match action {
         Action::Rename => {
-            rename(&old_path, &new_path)?;
+            rename(old_path, new_path)?;
         }
         Action::Unlink => {
-            remove_file(&old_path)?;
+            remove_file(old_path)?;
         }
         Action::Skip => {}
     };
@@ -117,13 +121,13 @@ fn interactive_rename(
 }
 
 fn skip(entry: &DirEntry, opts: &opts::Opts, now: SystemTime) -> bool {
-    if opts.skip_hidden && is_hidden(&entry) {
+    if opts.skip_hidden && is_hidden(entry) {
         return true;
     }
     if opts.max_time_delta.as_secs() == 0 {
         return false;
     }
-    match check_mtime(&entry, opts.max_time_delta, now) {
+    match check_mtime(entry, opts.max_time_delta, now) {
         Ok(skip) => skip,
         Err(_) => {
             eprintln!(
