@@ -122,6 +122,9 @@ fn process_entry(path: &Path, opts: &opts::Opts) {
  * In interactive mode this function will read from standard input to confirm
  * the operation. It will also prompt before overwriting existing files
  * regardless of whether `interactive` is true.
+ *
+ * This is the only part of the program that should be able to do anything
+ * destructive (renaming or deleting files).
  */
 fn interactive_rename(
     old_path: &Path,
