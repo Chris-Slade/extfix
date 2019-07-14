@@ -1,11 +1,6 @@
 # Introduction
 
-`extfix` is a command-line program that recursively descends into directory
-trees and fixes invalid file extensions. It does this by comparing the starting
-bytes of each file with a list of known file signatures. It does not try to
-guess at file types beyond this; this means that files without a magic number,
-such as text files, or file types whose magic number is ambiguous, such as
-Webm/MKV, are not handled.
+`extfix` is a command-line program that recursively descends into directory trees and fixes invalid file extensions. It does this by comparing the starting bytes of each file with a list of known file signatures. It does not try to guess at file types beyond this; this means that files without a magic number, such as text files, or file types whose magic number is ambiguous, such as Webm/MKV, are not handled.
 
 # Usage
 
