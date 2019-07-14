@@ -53,4 +53,4 @@ remove the incorrect file or to overwrite the correct one anyway.
 - [x] Fix other kinds of broken file extensions, like double extensions or Twitter's suffixes. Do this by assuming UTF-8 filenames when -e is provided.
 - [x] Don't mess with Emacs-style swap files (files ending in ~).
 - [ ] Recognize tar files, compressed tar files?
-- [ ] Recognize ZIP files.
+- [ ] Recognize ZIP files?
