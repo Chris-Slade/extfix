@@ -1,26 +1,49 @@
+use crate::filetype::FileType;
 use lazy_static::lazy_static;
+use regex::Regex;
 use std::collections::HashSet;
 use std::path::Path;
+use strum::IntoEnumIterator;
 
-const ORIG: &str = ":orig";
-const SMALL: &str = ":small";
-const LARGE: &str = ":large";
+lazy_static! {
+    static ref TWITTER_SUFFIXES: Regex = Regex::new(
+        r"(?x)
+        ^
+        (
+            .+                 # Path and filename
+            \. (?: png | jpg ) # Extension
+        )
+        (?: :(?:small|large|orig) ) # Twitter suffix
+        (?: \. (?: png | jpg ))?
+        $
+    "
+    )
+    .unwrap();
+    static ref KNOWN_SUFFIXES: HashSet<String> = FileType::iter()
+        .map(|f| f.extension().to_str().unwrap().to_owned())
+        .collect();
+    static ref IGNORED_SUFFIXES: HashSet<&'static str> = [
+        "orig", "bak", "gz", "xz", "lz", "lzo", "z", "Z", "lzma", "bz2", "zip"
+    ]
+    .iter()
+    .cloned()
+    .collect();
+}
 
 /**
  * Removes :small, :large, and :orig suffixes appended by Twitter. Assumes
  * UTF-8 filename.
  */
 pub fn remove_twitter_suffixes(path: &Path) -> &Path {
-    if let Some(filename) = path.file_name().and_then(|f| f.to_str()) {
-        match filename {
-            f if f.ends_with(SMALL) => remove_suffix(&path, SMALL),
-            f if f.ends_with(LARGE) => remove_suffix(&path, LARGE),
-            f if f.ends_with(ORIG) => remove_suffix(&path, ORIG),
-            _ => path,
-        }
-    } else {
-        path
+    if let Some(stripped) = path
+        .to_str()
+        .and_then(|path_str| TWITTER_SUFFIXES.captures(path_str))
+        .and_then(|captures| captures.get(1))
+        .map(|matched| matched.as_str())
+    {
+        return Path::new(stripped);
     }
+    return path;
 }
 
 /**
@@ -50,6 +73,7 @@ pub fn remove_duplicate_extensions<'a>(path: &'a Path) -> &'a Path {
         loop {
             if let Some((filename, extension)) = split_extension(stripped) {
                 if IGNORED_SUFFIXES.contains(extension)
+                    || !KNOWN_SUFFIXES.contains(extension)
                     || filename.ends_with(".tar")
                 {
                     break;
@@ -61,23 +85,6 @@ pub fn remove_duplicate_extensions<'a>(path: &'a Path) -> &'a Path {
             }
         }
         Path::new(last_stripped)
-    } else {
-        path
-    }
-}
-
-lazy_static! {
-    static ref IGNORED_SUFFIXES: HashSet<&'static str> = [
-        "orig", "bak", "gz", "xz", "lz", "lzo", "z", "Z", "lzma", "bz2", "zip"
-    ]
-    .iter()
-    .cloned()
-    .collect();
-}
-
-fn remove_suffix<'a>(path: &'a Path, suffix: &str) -> &'a Path {
-    if let Some(path_str) = path.to_str() {
-        Path::new(path_str.trim_end_matches(suffix))
     } else {
         path
     }
@@ -121,33 +128,29 @@ mod tests {
     }
 
     #[test]
-    fn test_remove_suffix() {
-        let path = Path::new("./foo/bar/baz.jpg");
-        let expected = Path::new("./foo/bar/baz");
-        assert_eq!(
-            remove_suffix(path, ".jpg"),
-            expected,
-            "Suffix should be removed if it exists"
-        );
-
-        let path = Path::new("./foo/bar/baz.png");
-        assert_eq!(
-            remove_suffix(path, ".jpg"),
-            path,
-            "Nothing should be removed if the suffix doesn't exist"
-        );
-    }
-
-    #[test]
     fn test_twitter_suffixes() {
-        let suffixes = [SMALL, LARGE, ORIG];
+        let suffixes = [":small", ":large", ":orig"];
         for suffix in suffixes.iter() {
             let path_str = format!("./foo/bar/abcdefg.jpg{}", suffix);
             let path = Path::new(&path_str);
             let actual = remove_twitter_suffixes(path);
             let expected = Path::new("./foo/bar/abcdefg.jpg");
-            assert_eq!(actual, expected);
+            assert_eq!(actual, expected, "Should remove Twitter suffixes");
         }
+
+        let path = Path::new("./foo/bar/baz.png:large.png");
+        assert_eq!(
+            remove_twitter_suffixes(path),
+            Path::new("./foo/bar/baz.png"),
+            "Should remove Twitter suffixes followed by an extension"
+        );
+
+        let path = Path::new("./foo/bar/baz.png");
+        assert_eq!(
+            remove_twitter_suffixes(path),
+            path,
+            "Shouldn't remove non-Twitter suffixes"
+        );
     }
 
     #[test]
@@ -169,6 +172,20 @@ mod tests {
             "Multiple duplicate extensions should be removed"
         );
 
+        let path = Path::new("foo.png");
+        assert_eq!(
+            remove_duplicate_extensions(path),
+            path,
+            "Single extensions should be left alone"
+        );
+
+        let path = Path::new("123456789.foo.png");
+        assert_eq!(
+            remove_duplicate_extensions(path),
+            path,
+            "Only known extensions should be removed"
+        );
+
         for &path_str in &["foo.bak", "foo.orig"] {
             let path = Path::new(path_str);
             assert_eq!(
@@ -186,5 +203,19 @@ mod tests {
                 "Compressed files should have duplicate suffixes left alone"
             );
         }
+    }
+
+    #[test]
+    fn test_transformations() {
+        let mut path = Path::new("./foo/bar/baz.jpg.png:large.png");
+        path = remove_twitter_suffixes(path);
+        assert_eq!(path, Path::new("./foo/bar/baz.jpg.png"));
+        path = remove_duplicate_extensions(path);
+        assert_eq!(path, Path::new("./foo/bar/baz.jpg"));
+    }
+
+    #[test]
+    fn test_known_suffixes() {
+        assert!(KNOWN_SUFFIXES.len() > 0, "KNOWN_SUFFIXES shouldn't be empty");
     }
 }
