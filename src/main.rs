@@ -26,14 +26,33 @@ enum Action {
     Skip,
 }
 
+macro_rules! print_paths {
+    ($fmt:expr, $old:expr, $new:expr) => {{
+        if let Some(filename) = $new.file_name() {
+            print!($fmt, $old.display(), filename.to_string_lossy());
+        } else {
+            print!($fmt, $old.display(), $new.display());
+        }
+    }};
+
+    ($old:expr, $new:expr) => {
+        print_paths!("'{}' -> '{}'\n", $old, $new)
+    };
+}
+
 fn main() {
     let now = SystemTime::now();
     let opts = opts::get();
+    let mut processed = 0;
+    let mut total = 0;
     for dir in &opts.dirs {
         for entry in WalkDir::new(dir)
             .follow_links(opts.follow)
             .into_iter()
-            .filter_entry(|e| !skip(e, &opts, now))
+            .filter_entry(|e| {
+                total += 1;
+                !skip(e, &opts, now)
+            })
         {
             match entry {
                 Ok(entry) => {
@@ -42,12 +61,23 @@ fn main() {
                             println!("{}", entry.path().display());
                         }
                         process_entry(entry.path(), &opts);
+                        processed += 1;
                     }
                 }
                 Err(e) => eprintln!("Error finding files: {}", e),
             }
         }
     }
+    // TODO Next stable release should allow .as_secs_f64(); see issue #54361
+    let end = SystemTime::now();
+    let duration = end.duration_since(now).unwrap();
+    println!(
+        "Processed {} files (skipped {}) in {}ms; rate = {:.2}/s",
+        total,
+        total - processed,
+        duration.as_millis(),
+        1e9 * ((total as f64) / (duration.as_nanos() as f64))
+    );
 }
 
 fn process_entry(path: &Path, opts: &opts::Opts) {
@@ -69,15 +99,11 @@ fn process_entry(path: &Path, opts: &opts::Opts) {
     }
     if old_path != new_path {
         if opts.dry_run {
-            println!("'{}' -> '{}'", old_path.display(), new_path.display());
+            print_paths!(old_path, new_path);
         } else {
             match interactive_rename(old_path, new_path, opts.interactive) {
                 Ok(Action::Rename) => {
-                    println!(
-                        "'{}' -> '{}'",
-                        old_path.display(),
-                        new_path.display()
-                    );
+                    print_paths!(old_path, new_path);
                 }
                 Ok(Action::Unlink) => {
                     println!("Removed '{}'", old_path.display());
@@ -102,12 +128,13 @@ fn interactive_rename(
     new_path: &Path,
     interactive: bool,
 ) -> io::Result<Action> {
-    let mut action = Action::Skip;
-    if new_path.exists() {
-        action = prompt_to_overwrite(new_path)?;
+    let action = if new_path.exists() {
+        prompt_to_overwrite(new_path)?
     } else if interactive {
-        action = prompt_to_rename(old_path, new_path)?;
-    }
+        prompt_to_rename(old_path, new_path)?
+    } else {
+        Action::Rename
+    };
     match action {
         Action::Rename => {
             rename(old_path, new_path)?;
@@ -124,7 +151,7 @@ fn skip(entry: &DirEntry, opts: &opts::Opts, now: SystemTime) -> bool {
     if opts.skip_hidden && is_hidden(entry) {
         return true;
     }
-    if opts.max_time_delta.as_secs() == 0 {
+    if entry.file_type().is_dir() || opts.max_time_delta.as_secs() == 0 {
         return false;
     }
     match check_mtime(entry, opts.max_time_delta, now) {
@@ -144,8 +171,7 @@ fn check_mtime(
     max_time_delta: Duration,
     now: SystemTime,
 ) -> io::Result<bool> {
-    let metadata = entry.metadata()?;
-    let mtime = metadata.modified()?;
+    let mtime = entry.metadata()?.modified()?;
     Ok(match now.duration_since(mtime) {
         Ok(delta) => delta > max_time_delta,
         Err(_) => true, // Skip files newer than when we started
@@ -183,11 +209,7 @@ fn get_extensions(path: &Path) -> Option<Extensions> {
 }
 
 fn prompt_to_rename(old_path: &Path, new_path: &Path) -> io::Result<Action> {
-    print!(
-        "Rename '{}' to '{}'? ",
-        old_path.display(),
-        new_path.display()
-    );
+    print_paths!("Rename '{}' to '{}'? ", old_path, new_path);
     io::stdout().flush()?;
     let response = get_response()?;
     Ok(match response.as_ref() {
@@ -197,11 +219,12 @@ fn prompt_to_rename(old_path: &Path, new_path: &Path) -> io::Result<Action> {
 }
 
 fn prompt_to_overwrite(path: &Path) -> io::Result<Action> {
-    println!(
+    print!(
         "Destination '{}' already exists.\n\t(1) Overwrite?\
-         \n\t(2) Remove incorrect file\n\t(Enter) Do nothing",
+         \n\t(2) Remove incorrect file\n\t(Enter) Do nothing\n> ",
         path.display(),
     );
+    io::stdout().flush()?;
     let response = get_response()?;
     Ok(match response.as_ref() {
         "1" => Action::Rename,
