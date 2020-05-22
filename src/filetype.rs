@@ -1,3 +1,4 @@
+use anyhow::Result;
 use std::ffi::OsStr;
 use std::io::Read;
 use strum::IntoEnumIterator;
@@ -27,7 +28,9 @@ impl FileType {
     /**
      * Gets the filetype of a file by checking its magic number.
      */
-    pub fn get(file: &mut Read) -> Result<Option<FileType>, std::io::Error> {
+    pub fn get(
+        file: &mut dyn Read,
+    ) -> Result<Option<FileType>, std::io::Error> {
         let mut buf = [0; LONGEST_SIGNATURE];
         file.read(&mut buf)?;
         for filetype in FileType::iter() {
@@ -155,5 +158,4 @@ mod tests {
             longest
         );
     }
-
 }

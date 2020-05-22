@@ -2,6 +2,7 @@ mod filetype;
 mod opts;
 mod transformations;
 
+use anyhow::Result;
 use filetype::FileType;
 use std::ffi::{OsStr, OsString};
 use std::fs::{remove_file, rename, File};
@@ -86,7 +87,7 @@ fn process_entry(path: &Path, opts: &opts::Opts) {
     }
     let old_path = path;
     let mut new_path = old_path.clone();
-    let mut new_path_owned;
+    let new_path_owned;
     if opts.extended {
         new_path = remove_twitter_suffixes(new_path);
         new_path = remove_duplicate_extensions(new_path);
@@ -130,7 +131,7 @@ fn interactive_rename(
     old_path: &Path,
     new_path: &Path,
     interactive: bool,
-) -> io::Result<Action> {
+) -> Result<Action> {
     let action = if new_path.exists() {
         prompt_to_overwrite(new_path)?
     } else if interactive {
@@ -173,7 +174,7 @@ fn check_mtime(
     entry: &DirEntry,
     max_time_delta: Duration,
     now: SystemTime,
-) -> io::Result<bool> {
+) -> Result<bool> {
     let mtime = entry.metadata()?.modified()?;
     Ok(match now.duration_since(mtime) {
         Ok(delta) => delta > max_time_delta,
@@ -211,7 +212,7 @@ fn get_extensions(path: &Path) -> Option<Extensions> {
     None
 }
 
-fn prompt_to_rename(old_path: &Path, new_path: &Path) -> io::Result<Action> {
+fn prompt_to_rename(old_path: &Path, new_path: &Path) -> Result<Action> {
     print_paths!("Rename '{}' to '{}'? ", old_path, new_path);
     io::stdout().flush()?;
     let response = get_response()?;
@@ -221,7 +222,7 @@ fn prompt_to_rename(old_path: &Path, new_path: &Path) -> io::Result<Action> {
     })
 }
 
-fn prompt_to_overwrite(path: &Path) -> io::Result<Action> {
+fn prompt_to_overwrite(path: &Path) -> Result<Action> {
     print!(
         "Destination '{}' already exists.\n\t(1) Overwrite?\
          \n\t(2) Remove incorrect file\n\t(Enter) Do nothing\n> ",
@@ -236,7 +237,7 @@ fn prompt_to_overwrite(path: &Path) -> io::Result<Action> {
     })
 }
 
-fn get_response() -> io::Result<String> {
+fn get_response() -> Result<String> {
     let mut buf = String::new();
     io::stdin().read_line(&mut buf)?;
     buf.make_ascii_lowercase();
