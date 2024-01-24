@@ -51,7 +51,9 @@ fn main() {
             .follow_links(opts.follow)
             .into_iter()
             .filter_entry(|e| {
-                total += 1;
+                if e.file_type().is_file() {
+                    total += 1;
+                }
                 !skip(e, &opts, now)
             })
         {
