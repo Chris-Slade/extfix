@@ -1,12 +1,12 @@
 use crate::filetype::FileType;
-use lazy_static::lazy_static;
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 
-lazy_static! {
-    static ref TWITTER_SUFFIXES: Regex = Regex::new(
+static TWITTER_SUFFIXES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
         r"(?x)
         ^
         (
@@ -16,19 +16,23 @@ lazy_static! {
         (?: :(?:small|large|orig) ) # Twitter suffix
         (?: \. (?: png | jpg ))?
         $
-    "
+    ",
     )
-    .unwrap();
-    static ref KNOWN_SUFFIXES: HashSet<String> = FileType::iter()
+    .unwrap()
+});
+
+static KNOWN_SUFFIXES: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    FileType::iter()
         .map(|f| f.extension().to_str().unwrap().to_owned())
-        .collect();
-    static ref IGNORED_SUFFIXES: HashSet<&'static str> = [
-        "orig", "bak", "gz", "xz", "lz", "lzo", "z", "Z", "lzma", "bz2", "zip"
-    ]
-    .iter()
-    .cloned()
-    .collect();
-}
+        .collect()
+});
+
+static IGNORED_SUFFIXES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    ["orig", "bak", "gz", "xz", "lz", "lzo", "z", "Z", "lzma", "bz2", "zip"]
+        .iter()
+        .cloned()
+        .collect()
+});
 
 /**
  * Removes :small, :large, and :orig suffixes appended by Twitter. Assumes
