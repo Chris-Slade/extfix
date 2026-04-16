@@ -87,29 +87,28 @@ fn process_entry(path: &Path, opts: &opts::Opts) {
     if path.ends_with("~") {
         return; // Skip Emacs-style backup files
     }
-    let old_path = path;
-    let mut new_path = old_path.clone();
+    let mut new_path = path;
     let new_path_owned;
     if opts.extended {
         new_path = remove_twitter_suffixes(new_path);
         new_path = remove_duplicate_extensions(new_path);
     }
-    if let Some(extensions) = get_extensions(old_path) {
+    if let Some(extensions) = get_extensions(path) {
         if extensions.actual != extensions.expected {
             new_path_owned = new_path.with_extension(extensions.expected);
             new_path = &new_path_owned;
         }
     }
-    if old_path != new_path {
+    if path != new_path {
         if opts.dry_run {
-            print_paths!(old_path, new_path);
+            print_paths!(path, new_path);
         } else {
-            match interactive_rename(old_path, new_path, opts.interactive) {
+            match interactive_rename(path, new_path, opts.interactive) {
                 Ok(Action::Rename) => {
-                    print_paths!(old_path, new_path);
+                    print_paths!(path, new_path);
                 }
                 Ok(Action::Unlink) => {
-                    println!("Removed '{}'", old_path.display());
+                    println!("Removed '{}'", path.display());
                 }
                 Ok(Action::Skip) => {}
                 Err(e) => eprintln!("Error renaming file: {}", e),
@@ -192,7 +191,7 @@ fn is_hidden(entry: &DirEntry) -> bool {
         .unwrap_or(false)
 }
 
-fn get_extensions(path: &Path) -> Option<Extensions> {
+fn get_extensions(path: &Path) -> Option<Extensions<'_>> {
     let extension = path.extension().unwrap_or(OsStr::new(""));
     match File::open(path) {
         Ok(mut file) => match FileType::get(&mut file) {
